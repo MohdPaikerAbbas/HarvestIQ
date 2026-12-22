@@ -1,0 +1,29 @@
+# Python virtual environment
+.venv/
+venv/
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# VS Code settings
+.vscode/
+
+# Confidential data and local outputs
+data/
+reports/
+logs/
+*.csv
+*.xlsx
+*.xls
+*.parquet
+*.duckdb
+*.db
+
+# Credentials and secrets
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
