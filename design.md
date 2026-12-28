@@ -10,10 +10,17 @@
 | Project Team | Team 4 |
 | Organization | LogicVeda Technologies |
 | Prepared by | Mohd Paiker Abbas |
-| Version | 1.0 – Draft |
+| Version | 1.1 – Revised Draft |
 | Prepared on | 28 December 2026 |
-| Approval Status | Pending Client Approval |
+| Approval Status | Pending Client Re-approval |
 | Classification | Confidential |
+
+## Revision History
+
+| Version | Date | Description |
+|---|---|---|
+| 1.0 | 28 December 2026 | Initial technical design draft |
+| 1.1 | 28 December 2026 | Revised design incorporating client feedback |
 
 ## 1. Project Overview
 
@@ -43,6 +50,7 @@ The system will consolidate twelve monthly transaction exports, validate procure
 - MSP procurement volume analysis.
 - Analytical tables and interactive dashboard.
 - Data quality documentation and findings report.
+- Oil and oil cake sales are included for descriptive business context only.
 
 ### Out of Scope
 
@@ -51,7 +59,20 @@ The system will consolidate twelve monthly transaction exports, validate procure
 - Commission and Basmati price analysis.
 - Machine learning model development for Release 1.0.
 
-Oil and oil cake sales will be retained for context only and excluded from procurement price comparisons.
+
+Oil and oil cake sales will be retained for descriptive business context only.
+
+These transactions must be excluded from:
+
+- Procurement price comparisons.
+- All analytical KPIs and business measures.
+- Procurement volume calculations.
+- Oil-content and moisture analysis.
+- MSP impact analysis.
+- Procurement-related payment analysis.
+
+These records must still be accounted for in data validation and row reconciliation reports.
+
 
 ## 3. Data Flow
 
@@ -239,11 +260,14 @@ Grain: One selected laboratory result per purchase.
 | Column | Data Type |
 |---|---|
 | purchase_id | VARCHAR |
-| oil_pct | DOUBLE |
-| moisture_pct | DOUBLE |
-| oil_assumed_flag | BOOLEAN |
+| oil_pct_original | VARCHAR |
+| oil_pct_effective | DOUBLE |
+| oil_imputed_flag | BOOLEAN |
 | grade_conflict_flag | BOOLEAN |
+| moisture_pct_original | VARCHAR |
+| moisture_pct | DOUBLE |
 | moisture_missing_flag | BOOLEAN |
+| moisture_invalid_flag | BOOLEAN |
 
 ### 6.5 dim_calendar
 
@@ -256,6 +280,7 @@ Grain: One calendar date.
 | month | INTEGER |
 | week_start | DATE |
 | msp_week_flag | BOOLEAN |
+| msp_verification_status | VARCHAR |
 
 ### 6.6 fact_market_prices
 
@@ -273,6 +298,10 @@ Grain: One market, commodity, variety, grade and trading date.
 | modal_price_qtl | DOUBLE |
 | arrivals_qtl | DOUBLE |
 | source_id | VARCHAR |
+| oil_basis_pct | DOUBLE |
+| oil_basis_status | VARCHAR |
+| oil_basis_source_ref | VARCHAR |
+| normalized_modal_price_qtl | DOUBLE |
 
 ### 6.7 msp_periods
 
@@ -314,16 +343,16 @@ Primary keys, foreign keys and join cardinality will be checked to prevent dupli
 |---|---|
 | TXN_NO | Check missing identifiers and duplicates |
 | TXN_DATE | Parse supported formats and validate reporting period |
-| TYPE | Standardize recognized transaction categories |
+| TYPE | Standardize recognized transaction categories, flag unknown transaction types, distinguish procurement from sales, and retain oil and oil cake sales for descriptive context only while excluding them from procurement measures |
 | PARTY_NAME | Restricted processing for farmer identification only |
 | MOBILE | Restricted processing; exclude from analytical outputs |
 | VARIETY | Standardize mustard aliases and separate Taramira |
-| GRADE | Standardize recognized grade descriptions |
-| QTY | Validate numeric and positive quantities |
+| GRADE | Standardize recognized grade descriptions, compare with valid OIL_PCT values, flag discrepancies, and prioritize valid OIL_PCT subject to client approval |
+| QTY | Validate numeric and positive quantities, preserve original quantities, maintain moisture-adjusted quantities separately, and use original quantities for procurement volume analysis subject to client approval |
 | UNIT | Validate recognized units and convert to quintals |
-| RATE | Validate positive numeric values and convert to INR per quintal |
-| OIL_PCT | Parse percentages and apply approved nt treatment |
-| MOISTURE | Parse percentages and flag missing values |
+| RATE | Validate positive numeric values, convert rates below INR 200 from per kg to per quintal, verify whether RATE represents the base or final adjusted price before normalization, and prevent double adjustment |
+| OIL_PCT | Parse percentages, validate numeric values within 0–100%, replace nt, blank and null values with 42% for purchase records, preserve original values, flag imputed records, and flag invalid non-missing values for validation |
+| MOISTURE | Parse percentages, validate numeric values within 0–100%, flag missing and invalid values, preserve original moisture values, and avoid unsupported weight deductions |
 
 Every additional source column discovered during profiling will receive a documented validation rule.
 
@@ -379,6 +408,19 @@ All procurement quantities will be standardized to quintals.
 
 The standard oil-content basis is 42%.
 
+
+#### Standardized Price Comparison Methodology
+
+- Every purchase price must be associated with its corresponding oil content.
+- Original prices, original oil values, effective oil percentages and normalized prices must be retained separately.
+- Prices with different oil content must not be compared directly.
+- All comparable procurement prices must be normalized to a common 42% oil-content basis.
+- Mill-gate and mandi purchase prices must follow the same normalization methodology.
+- Public mandi prices must have a verified or client-approved oil-content basis before comparison.
+- If the public market price basis is unknown, the price must be flagged and excluded from direct comparison until the basis is confirmed.
+- Missing oil-content replacement for client transactions must not be automatically applied to public market prices.
+
+
 For every full percentage point above or below 42%, the price is increased or reduced by 2%.
 
 Proposed calculation:
@@ -400,7 +442,27 @@ If RATE represents a base rate, the final adjusted rate must first be calculated
 
 RATE interpretation remains pending client approval and source verification. Double adjustment must be avoided.
 
-Transactions marked "nt" will use 42% oil content and will be flagged, as confirmed by the client.
+
+#### Missing Oil Content – Imputation and Flagging
+
+- Replace "nt", blank and null oil-content values with 42%.
+- Preserve the original oil-content value for traceability.
+- Store the effective oil-content value separately.
+- Set oil_imputed_flag to True for imputed records and False for valid actual oil-content records.
+- Record imputed transactions and their reasons in the reconciliation report.
+- Report actual and imputed oil-content record counts separately.
+- Invalid non-missing oil values must be flagged for validation and must not be silently replaced.
+
+
+
+#### Mandi Lot Testing
+
+- Mandi purchases are tested for oil content upon arrival at the mill, as confirmed by the client.
+- Oil-test results must be obtained from the corresponding transaction records.
+- Mill-gate and mandi purchases must follow the same 42% oil-content normalization methodology.
+- Missing oil-content values in purchase records must follow the defined imputation and flagging rules.
+- Actual and imputed oil-content values must remain distinguishable in analytical outputs.
+- Public mandi market prices must be treated separately from the mill's mandi purchase transactions.
 
 ### Rule 4: Moisture Adjustment
 
@@ -428,27 +490,34 @@ Taramira will be analyzed separately from mustard and excluded from mustard-only
 
 All business measures will be defined once in reusable SQL views.
 
+Procurement measures must exclude oil and oil cake sales. These sales will be retained for descriptive context only.
+
 | Measure | Definition |
 |---|---|
-| Total Procurement Volume | Sum of original procurement quantity in quintals |
-| Adjusted Procurement Volume | Sum of moisture-adjusted quantity |
-| Normalized Purchase Price | Purchase price on the 42% oil basis |
-| Market Price | Selected daily Bharatpur modal price |
-| Price Difference | Normalized purchase price minus comparable modal price |
-| Gate vs Mandi Price | Weekly normalized prices grouped by procurement channel |
-| Weekly Procurement Volume | Sum of procurement quantities by week |
-| MSP Week Volume | Procurement quantity during verified MSP weeks |
-| Non-MSP Week Volume | Procurement quantity outside verified MSP weeks |
-| Average Oil Content | Average valid oil percentage |
-| Average Oil by Village | Average valid oil percentage grouped by village |
-| Payment Delay | Payment date minus transaction date, in days |
-| Premium Exceptions | Count of comparable records differing from the approved oil adjustment |
-| Data Quality Rate | Accepted source rows divided by total source rows, multiplied by 100 |
+| Total Procurement Volume | Sum of original procurement quantities converted to quintals, subject to client approval |
+| Adjusted Procurement Volume | Sum of valid moisture-adjusted quantities in quintals |
+| Normalized Purchase Price | Purchase price normalized to the common 42% oil-content basis after RATE interpretation is verified |
+| Market Price | Selected daily Bharatpur modal price in INR per quintal with a verified or client-approved oil-content basis |
+| Price Difference | Normalized purchase price minus comparable market price; exclude unavailable or non-comparable market prices |
+| Gate vs Mandi Price | Quantity-weighted weekly normalized purchase prices grouped by procurement channel, subject to approval |
+| Weekly Procurement Volume | Sum of original procurement quantities in quintals by week |
+| MSP Week Volume | Original procurement quantity during verified MSP buying weeks |
+| Non-MSP Week Volume | Original procurement quantity during verified non-MSP weeks |
+| Average Oil Content | Average valid actual oil-test values, excluding imputed values |
+| Average Oil by Village | Average valid actual oil-test values grouped by village |
+| Payment Delay | Payment date minus transaction date in days, where both dates are valid |
+| Premium Exceptions | Count of comparable records differing from the approved oil adjustment rule |
+| Data Quality Rate | Accepted source rows, including corrected rows, divided by total source rows, multiplied by 100 |
 
-Weekly purchase prices are proposed to be weighted by original procurement quantity.
+Weekly purchase prices are proposed to be weighted by original procurement quantity in quintals.
 
-    Weighted Average Price =
-        Sum(Price x Quantity) / Sum(Quantity)
+Weighted Average Price = Sum of (Normalized Price x Quantity) / Sum of Quantity for eligible records.
+
+Actual and imputed oil-content records must be reported separately.
+
+Missing market prices, unknown MSP periods and unavailable payment dates must be flagged and reported separately.
+
+Proposed measure definitions remain subject to client approval.
 
 Payment delay and village-level measures depend on the availability of the required source fields.
 
@@ -518,20 +587,23 @@ GitHub Actions will execute automated tests for pull requests.
 
 ## 13. Decision Log
 
-| ID | Decision | Status |
-|---|---|---|
-| D01 | Use 42% oil content for nt records and flag them | Client Confirmed |
-| D02 | Use mandi oil-test results recorded in the client files | Client Confirmed |
-| D03 | Retain oil and oil cake sales for context only | Client Confirmed |
-| D04 | Prioritize valid OIL_PCT over conflicting GRADE and flag conflicts | Proposed |
-| D05 | Verify whether RATE represents base or adjusted price before normalization | Pending Verification |
-| D06 | Flag missing moisture and avoid unsupported deductions | Proposed |
-| D07 | Use original quantity for procurement volume and retain adjusted quantity separately | Proposed |
-| D08 | Select a consistent comparable mustard variety and grade after profiling | Proposed |
-| D09 | Exclude missing same-day market prices from price comparisons and report coverage | Proposed |
-| D10 | Use quantity-weighted weekly purchase prices | Proposed |
-| D11 | Flag blank oil values separately and exclude them from oil-basis measures until treatment is approved | Proposed |
-| D12 | Use Streamlit for the dashboard | BRD Requirement |
+| ID | Decision | Justification | Affected Process | Status | Date Recorded |
+|---|---|---|---|---|---|
+| D01 | Use 42% oil content for nt records and flag them | Client-confirmed treatment of missing oil tests | Data cleaning, validation and normalization | Client Confirmed | 28 Dec 2026 |
+| D02 | Use mandi oil-test results recorded in client transaction files | Mandi lots are tested upon arrival at the mill | Data ingestion and price normalization | Client Confirmed | 28 Dec 2026 |
+| D03 | Retain oil and oil cake sales for descriptive context only and exclude them from analytical KPIs and business measures | Prevent non-procurement transactions from affecting analysis | Analytical tables, measures and dashboard | Client Confirmed | 28 Dec 2026 |
+| D04 | Prioritize valid OIL_PCT over conflicting GRADE and flag conflicts | Prefer recorded oil-test measurements while preserving discrepancies | Data cleaning and validation | Proposed | 28 Dec 2026 |
+| D05 | Verify whether RATE represents base or adjusted price before normalization | Prevent incorrect or double price adjustment | Price normalization and business measures | Pending Verification and Approval | 28 Dec 2026 |
+| D06 | Flag missing moisture and avoid unsupported deductions | Prevent inaccurate quantity adjustments | Data validation and moisture analysis | Proposed | 28 Dec 2026 |
+| D07 | Use original quantity for procurement volume and retain adjusted quantity separately | Preserve physical procurement volume and adjusted weight | Volume analysis and MSP analysis | Proposed | 28 Dec 2026 |
+| D08 | Select a consistent comparable mustard variety and grade after profiling | Ensure meaningful market price comparisons | Public market data integration | Proposed | 28 Dec 2026 |
+| D09 | Exclude missing same-day market prices from comparisons and report coverage | Avoid unsupported market price assumptions | Market data integration and price comparison | Proposed | 28 Dec 2026 |
+| D10 | Use quantity-weighted weekly purchase prices | Reflect differences in transaction quantities | Weekly price measures and dashboard | Proposed | 28 Dec 2026 |
+| D11 | Replace blank and null oil-content values with 42%, preserve original values and flag imputed records | Follow revised client feedback and maintain traceability | Data cleaning, validation and reconciliation | Client Confirmed | 28 Dec 2026 |
+| D12 | Use Streamlit for the dashboard | Required technology specified in the BRD | Dashboard development | BRD Requirement | 28 Dec 2026 |
+| D13 | Normalize comparable procurement prices to a common 42% oil-content basis | Ensure fair comparison across different oil-content levels | Price normalization and analytical measures | Client Confirmed | 28 Dec 2026 |
+| D14 | Verify or obtain client approval of the public mandi price oil-content basis before comparison | Avoid comparing prices on incompatible oil-content bases | Public market data and price comparison | Pending Verification and Approval | 28 Dec 2026 |
+
 
 Proposed decisions require written client approval before being treated as final business rules.
 
