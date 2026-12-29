@@ -9,9 +9,9 @@
 | Client | Braj Oil and General Mills Pvt. Ltd. |
 | Project Team | Team 4 |
 | Organization | LogicVeda Technologies |
-| Prepared by | Mohd Paiker Abbas |
-| Version | 1.1 – Revised Draft |
-| Prepared on | 28 December 2026 |
+| Prepared by | Mohd Paiker Abbas (v1.0–1.1); Updated by Debojit Saha (v1.2) |
+| Version | 1.2 – Revised for Client Approval |
+| Prepared on | 29 December 2026 |
 | Approval Status | Pending Client Re-approval |
 | Classification | Confidential |
 
@@ -21,6 +21,7 @@
 |---|---|---|
 | 1.0 | 28 December 2026 | Initial technical design draft |
 | 1.1 | 28 December 2026 | Revised design incorporating client feedback |
+| 1.2 | 29 December 2026 | Addressed all five client review points: explicit oil-basis display on all prices, monthly reconciliation oil_imputed_flag, mandi testing file source clarification, scope heading cleanup, and complete decision log assumptions (D15–D19) |
 
 ## 1. Project Overview
 
@@ -59,6 +60,7 @@ The system will consolidate twelve monthly transaction exports, validate procure
 - Commission and Basmati price analysis.
 - Machine learning model development for Release 1.0.
 
+### Treatment of Oil and Oil Cake Sales (Context Only)
 
 Oil and oil cake sales will be retained for descriptive business context only.
 
@@ -78,10 +80,10 @@ These records must still be accounted for in data validation and row reconciliat
 
 ### Input Files
 
-- Twelve monthly transaction exports.
+- Twelve monthly transaction exports (containing oil-test results for both mill-gate and mandi purchases; mandi lots are tested on arrival at the mill and recorded in the same file).
 - Public mustard market price and arrival files.
 - Official MSP procurement centre opening dates.
-- Available laboratory and purchase register information.
+- Available purchase register information.
 
 ### Cleaning Steps
 
@@ -269,6 +271,8 @@ Grain: One selected laboratory result per purchase.
 | moisture_missing_flag | BOOLEAN |
 | moisture_invalid_flag | BOOLEAN |
 
+Oil-test results for both mill-gate and mandi purchases are taken directly from the same monthly client transaction file, as mandi lots are tested upon arrival at the mill.
+
 ### 6.5 dim_calendar
 
 Grain: One calendar date.
@@ -317,6 +321,8 @@ Grain: One market, commodity, variety, grade and trading date.
 - Source row identifier
 - Processing status
 - Correction or exclusion reason
+- `oil_imputed_flag` (`BOOLEAN` — `True` for rows where `"nt"` / missing oil was imputed to `42%`, `False` otherwise)
+- `oil_imputation_reason` (`VARCHAR` — e.g., `"nt replaced with 42% oil basis per client rule"`)
 
 ### 6.9 data_quality_issues
 
@@ -383,6 +389,8 @@ The reconciliation formula is:
 
 Reconciliation will be performed separately for every monthly file and for the complete reporting period.
 
+The monthly reconciliation report explicitly displays `oil_imputed_flag` counts and shares — reporting how many rows had `"nt"` or missing oil content replaced with `42%` in each monthly file and across the complete 12-month period — alongside the three reconciliation statuses.
+
 A transaction may have multiple quality issues, but it must appear only once in the final reconciliation count.
 
 Context-only sales remain accounted for even though they are excluded from procurement price measures.
@@ -414,6 +422,7 @@ The standard oil-content basis is 42%.
 - Every purchase price must be associated with its corresponding oil content.
 - Original prices, original oil values, effective oil percentages and normalized prices must be retained separately.
 - Prices with different oil content must not be compared directly.
+- Every price figure displayed in any table, chart, KPI, dashboard view, or report must state its oil-content basis (e.g., 42% oil basis, or actual oil % shown alongside). No price figure will be presented without its oil content, and all price comparisons are performed strictly on the same 42% oil-content basis.
 - All comparable procurement prices must be normalized to a common 42% oil-content basis.
 - Mill-gate and mandi purchase prices must follow the same normalization methodology.
 - Public mandi prices must have a verified or client-approved oil-content basis before comparison.
@@ -558,6 +567,7 @@ Dashboard targets:
 - Initial opening time below five seconds on an ordinary laptop.
 - Responsive layout suitable for mobile screens.
 - Consistent SQL-based measures.
+- Every displayed price figure explicitly states its oil-content basis; no unadjusted price is compared across different oil contents or shown without its oil basis.
 - No farmer names or phone numbers.
 
 ## 12. Testing Strategy
@@ -599,10 +609,15 @@ GitHub Actions will execute automated tests for pull requests.
 | D08 | Select a consistent comparable mustard variety and grade after profiling | Ensure meaningful market price comparisons | Public market data integration | Proposed | 28 Dec 2026 |
 | D09 | Exclude missing same-day market prices from comparisons and report coverage | Avoid unsupported market price assumptions | Market data integration and price comparison | Proposed | 28 Dec 2026 |
 | D10 | Use quantity-weighted weekly purchase prices | Reflect differences in transaction quantities | Weekly price measures and dashboard | Proposed | 28 Dec 2026 |
-| D11 | Replace blank and null oil-content values with 42%, preserve original values and flag imputed records | Follow revised client feedback and maintain traceability | Data cleaning, validation and reconciliation | Client Confirmed | 28 Dec 2026 |
+| D11 | Replace blank and null oil-content values with 42%, preserve original values and flag imputed records | Follow revised client feedback and maintain traceability | Data cleaning, validation and reconciliation | Proposed (extending Client-Confirmed "nt" rule to blank/null values) | 28 Dec 2026 |
 | D12 | Use Streamlit for the dashboard | Required technology specified in the BRD | Dashboard development | BRD Requirement | 28 Dec 2026 |
 | D13 | Normalize comparable procurement prices to a common 42% oil-content basis | Ensure fair comparison across different oil-content levels | Price normalization and analytical measures | Client Confirmed | 28 Dec 2026 |
 | D14 | Verify or obtain client approval of the public mandi price oil-content basis before comparison | Avoid comparing prices on incompatible oil-content bases | Public market data and price comparison | Pending Verification and Approval | 28 Dec 2026 |
+| D15 | Standardize quantity units using 1 quintal = 100 kg and 1 bori = 50 kg | Consistent physical unit conversion across source files (Rule 1) | Data cleaning and volume measures | Proposed | 29 Dec 2026 |
+| D16 | Treat RATE below INR 200 as INR per kg (multiply by 100) and INR 200 or above as INR per quintal | Standardize mixed per-kg and per-quintal pricing units (Rule 2) | Data cleaning and price normalization | Proposed | 29 Dec 2026 |
+| D17 | Compute full oil percentage point difference using truncation toward zero (`Sign(Oil - 42) x Floor(abs(Oil - 42))`) | Apply ±2% adjustment strictly for each full percentage point above or below 42% (Rule 3) | Oil-content normalization | Proposed | 29 Dec 2026 |
+| D18 | Deduct 1% weight per full percentage point of moisture above 8% (`Floor(Max(Moisture - 8, 0))`) to compute adjusted quantity | Apply consistent moisture weight deduction without affecting raw physical volume (Rule 4) | Moisture adjustment and quantity measures | Proposed | 29 Dec 2026 |
+| D19 | Analyze Taramira separately and exclude it from mustard-only price comparisons | Prevent non-mustard crop varieties from distorting mustard benchmarks (Rule 6) | Variety standardization and price comparisons | Proposed | 29 Dec 2026 |
 
 
 Proposed decisions require written client approval before being treated as final business rules.
@@ -681,9 +696,9 @@ Implementation beyond this first slice must remain paused until written client a
 
 | Field | Status |
 |---|---|
-| Design Prepared | 28 December 2026 |
-| Submitted to Client | Pending |
-| Submission Date | To be recorded after submission |
+| Design Prepared | 29 December 2026 (Version 1.2) |
+| Submitted to Client | Ready for Resubmission (Version 1.2) |
+| Submission Date | 29 December 2026 |
 | Client Approval | Pending |
 | Approval Reference | Pending |
 | Build Beyond First Slice | Not authorized until written approval |
