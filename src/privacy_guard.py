@@ -202,7 +202,15 @@ def _load_known_names(restricted_map_path: Path | None) -> list[str]:
     df = pd.read_csv(restricted_map_path)
     if "party_name_normalized" not in df.columns:
         return []
-    return df["party_name_normalized"].dropna().astype(str).tolist()
+    # Skip single-word generic test placeholders (e.g., 'test', 'demo') so code
+    # identifiers/docstrings don't trigger false positives during repo scans.
+    generic_placeholders = {"test", "demo", "sample", "dummy", "check", "unknown", "none", "null"}
+    names = df["party_name_normalized"].dropna().astype(str).str.strip().unique().tolist()
+    return [
+        n
+        for n in names
+        if len(n) >= 3 and n.lower() not in generic_placeholders
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:

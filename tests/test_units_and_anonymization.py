@@ -192,6 +192,107 @@ class TestFarmerAnonymization(unittest.TestCase):
             ok_path = save_restricted_map(rmap, Path(tmp) / "data" / "restricted" / "farmer_map.csv")
             self.assertTrue(ok_path.exists())
 
+    def test_preserves_real_party_codes_and_excludes_buyers_from_dim_farmers(self) -> None:
+        raw = pd.DataFrame(
+            [
+                {
+                    "source_row_id": "R1",
+                    "TYPE": "Kharid",
+                    "PARTY_CODE": "F1000",
+                    "PARTY_NAME": "Grower Same Name",
+                    "MOBILE": "9876500001",
+                    "VILLAGE": "Sewar",
+                },
+                {
+                    "source_row_id": "R2",
+                    "TYPE": "Purchase",
+                    "PARTY_CODE": "F1005",
+                    "PARTY_NAME": "Grower Same Name",
+                    "MOBILE": "9876500002",
+                    "VILLAGE": "Sewar",
+                },
+                {
+                    "source_row_id": "R3",
+                    "TYPE": "PUR",
+                    "PARTY_CODE": None,
+                    "PARTY_NAME": "Grower Same Name",
+                    "MOBILE": "09876500001",
+                    "VILLAGE": "Sewar",
+                },
+                {
+                    "source_row_id": "R4",
+                    "TYPE": "Kharid",
+                    "PARTY_CODE": None,
+                    "PARTY_NAME": "Unique Grower",
+                    "MOBILE": "9876500003",
+                    "VILLAGE": "Kaman",
+                },
+                {
+                    "source_row_id": "R5",
+                    "TYPE": "PUR",
+                    "PARTY_CODE": "F1002",
+                    "PARTY_NAME": "Unique Grower",
+                    "MOBILE": "9876500003",
+                    "VILLAGE": "Kaman",
+                },
+                {
+                    "source_row_id": "R6",
+                    "TYPE": "Kharid",
+                    "PARTY_CODE": None,
+                    "PARTY_NAME": "Unique Grower",
+                    "MOBILE": None,
+                    "VILLAGE": "Kaman",
+                },
+                {
+                    "source_row_id": "R7",
+                    "TYPE": "Kharid",
+                    "PARTY_CODE": None,
+                    "PARTY_NAME": "Grower Same Name",
+                    "MOBILE": None,
+                    "VILLAGE": "Sewar",
+                },
+                {
+                    "source_row_id": "R8",
+                    "TYPE": "Tel bikri",
+                    "PARTY_CODE": "O1",
+                    "PARTY_NAME": "Oil Buyer Corp",
+                    "MOBILE": None,
+                    "VILLAGE": None,
+                },
+                {
+                    "source_row_id": "R9",
+                    "TYPE": "Sale",
+                    "PARTY_CODE": None,
+                    "PARTY_NAME": "Oil Buyer Corp",
+                    "MOBILE": None,
+                    "VILLAGE": None,
+                },
+            ]
+        )
+        clean, dim_farmers, _rmap, issues = anonymize_farmers(raw)
+
+        # Raw PARTY_CODE and PII columns removed
+        for col in ("PARTY_CODE", "PARTY_NAME", "MOBILE"):
+            self.assertNotIn(col, clean.columns)
+
+        codes = clean["farmer_code"].tolist()
+        self.assertEqual(codes[0], "F1000")  # preserved
+        self.assertEqual(codes[1], "F1005")  # preserved
+        self.assertEqual(codes[2], "F1000")  # recovered by MOBILE
+        self.assertEqual(codes[3], "F1002")  # recovered by MOBILE from R5
+        self.assertEqual(codes[4], "F1002")  # preserved
+        self.assertEqual(codes[5], "F1002")  # recovered by unique (name, village)
+        self.assertEqual(codes[6], "F1006")  # ambiguous (name, village) -> non-colliding new code
+        self.assertEqual(codes[7], "O1")     # buyer code preserved
+        self.assertEqual(codes[8], "O1")     # buyer code recovered by unique name
+
+        # dim_farmers contains ONLY farmer codes (^F\d+$), never buyer O1
+        self.assertEqual(set(dim_farmers["farmer_code"]), {"F1000", "F1002", "F1005", "F1006"})
+        self.assertNotIn("O1", set(dim_farmers["farmer_code"]))
+        self.assertIn("assigned_new_code_ambiguous_name", set(issues["issue_category"]))
+        self.assertIn("recovered_code_by_mobile", set(issues["issue_category"]))
+        self.assertIn("recovered_code_by_name_village", set(issues["issue_category"]))
+
 
 class TestPrivacyGuardAndEndToEnd(unittest.TestCase):
     def test_logger_redacts_phones_emails_and_names(self) -> None:
